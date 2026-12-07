@@ -19,7 +19,7 @@ interface BoardOrder {
   notes: string | null;
   prepTimeMins: number | null;
   deliveryMode: "PLATFORM" | "RESTAURANT";
-  rider: { name: string | null; phone: string } | null;
+  rider: { name: string | null; phone: string; kmAway: number | null } | null;
   items: { name: string; variantName: string | null; quantity: number; instructions: string | null; addons: string[] }[];
 }
 
@@ -109,7 +109,12 @@ export function OrdersBoard({ defaultPrep }: { defaultPrep: number }) {
                     </ul>
                     {o.notes && <p className="mt-2 rounded-lg bg-saffron-50 p-2 text-xs">Note: {o.notes}</p>}
                     <p className="mt-2 text-xs text-black/50">{o.customerName} · {o.addressArea}</p>
-                    {o.rider && <p className="text-xs text-black/50">Rider: {o.rider.name} · <a className="underline" href={`tel:${o.rider.phone}`}>{o.rider.phone}</a></p>}
+                    {o.rider && (
+                      <p className="text-xs text-black/50">
+                        Rider: {o.rider.name} · <a className="underline" href={`tel:${o.rider.phone}`}>{o.rider.phone}</a>
+                        {o.rider.kmAway != null ? ` · ${o.rider.kmAway.toFixed(1)} km from restaurant` : " · location not live"}
+                      </p>
+                    )}
                     <div className="mt-3 flex flex-wrap gap-2">
                       {o.status === "PLACED" && (
                         <>

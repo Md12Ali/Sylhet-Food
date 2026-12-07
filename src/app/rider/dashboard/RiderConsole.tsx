@@ -15,12 +15,22 @@ interface Active {
 
 const nav = (lat: number, lng: number) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
 
+/** Straight-line km between two points, shown as an approximate distance. */
+function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const R = 6371;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.asin(Math.sqrt(h));
+}
+
 export function RiderConsole({ initialOnline }: { initialOnline: boolean }) {
   const router = useRouter();
   const [online, setOnline] = useState(initialOnline);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [active, setActive] = useState<Active[]>([]);
   const [gps, setGps] = useState<string>("");
+  const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
   const watch = useRef<number | null>(null);
   const [now, setNow] = useState(Date.now());
 
@@ -53,6 +63,7 @@ export function RiderConsole({ initialOnline }: { initialOnline: boolean }) {
     watch.current = navigator.geolocation.watchPosition(
       (p) => {
         setGps(`GPS ±${Math.round(p.coords.accuracy)} m`);
+        setHere({ lat: p.coords.latitude, lng: p.coords.longitude });
         if (Date.now() - last < 10_000) return;
         last = Date.now();
         api("/api/rider/location", { body: { lat: p.coords.latitude, lng: p.coords.longitude } }).catch(() => setGps("Weak connection — retrying"));
@@ -124,6 +135,7 @@ export function RiderConsole({ initialOnline }: { initialOnline: boolean }) {
               <p className="text-xs font-semibold uppercase text-black/45">Pickup</p>
               <p className="font-semibold">{o.restaurant.name}</p>
               <p className="text-black/60">{o.restaurant.address}</p>
+              {here && <p className="mt-1 text-xs font-semibold">≈ {kmBetween(here, o.restaurant).toFixed(1)} km away</p>}
               <div className="mt-2 flex gap-2">
                 <a className="btn-ghost btn-sm" href={nav(o.restaurant.lat, o.restaurant.lng)} target="_blank" rel="noreferrer">Navigate</a>
                 <a className="btn-ghost btn-sm" href={`tel:${o.restaurant.phone}`}>Call</a>
@@ -133,6 +145,7 @@ export function RiderConsole({ initialOnline }: { initialOnline: boolean }) {
               <p className="text-xs font-semibold uppercase text-black/45">Drop-off</p>
               <p className="font-semibold">{o.customerName}</p>
               <p className="text-black/60">{o.addressLine}, {o.addressArea}</p>
+              {here && <p className="mt-1 text-xs font-semibold">≈ {kmBetween(here, o).toFixed(1)} km away</p>}
               {o.deliveryInstructions && <p className="mt-1 text-xs italic">“{o.deliveryInstructions}”</p>}
               <div className="mt-2 flex gap-2">
                 <a className="btn-ghost btn-sm" href={nav(o.lat, o.lng)} target="_blank" rel="noreferrer">Navigate</a>

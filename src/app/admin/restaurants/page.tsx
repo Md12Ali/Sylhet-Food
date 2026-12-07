@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AdminShell, loadAdmin, Filters } from "../shared";
 import { JsonAction } from "@/components/forms/JsonAction";
 import { CommissionEditor } from "./CommissionEditor";
+import { AddRestaurantForm } from "./AddRestaurantForm";
 import { db } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 
@@ -26,6 +27,9 @@ export default async function AdminRestaurants({ searchParams }: { searchParams:
           {["PENDING", "APPROVED", "REJECTED", "SUSPENDED"].map((s) => <option key={s}>{s}</option>)}
         </select>
       </Filters>
+      <div className="mt-6">
+        <AddRestaurantForm />
+      </div>
       <div className="mt-6 space-y-4">
         {list.map((r) => (
           <div key={r.id} className="card p-5">

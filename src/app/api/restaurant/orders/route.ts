@@ -3,6 +3,7 @@ import { requireRestaurantOwner } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { toPoisha } from "@/lib/core/money";
 import { TERMINAL } from "@/lib/core/orderStatus";
+import { haversineKm } from "@/lib/core/delivery";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,17 @@ export const GET = route(async (req) => {
       notes: o.notes,
       prepTimeMins: o.prepTimeMins,
       deliveryMode: o.deliveryMode,
-      rider: o.rider ? { name: o.rider.user.name, phone: o.rider.user.phone } : null,
+      rider: o.rider
+        ? {
+            name: o.rider.user.name,
+            phone: o.rider.user.phone,
+            // Distance only: the rider's coordinates are never sent to the restaurant.
+            kmAway:
+              o.rider.lastLat != null && o.rider.lastLng != null && o.rider.lastSeenAt && Date.now() - o.rider.lastSeenAt.getTime() < 10 * 60_000
+                ? Math.round(haversineKm({ lat: o.rider.lastLat, lng: o.rider.lastLng }, { lat: restaurant.lat, lng: restaurant.lng }) * 10) / 10
+                : null,
+          }
+        : null,
       items: o.items.map((i) => ({ name: i.name, variantName: i.variantName, quantity: i.quantity, instructions: i.instructions, addons: i.addons.map((a) => a.name) })),
     })),
   });

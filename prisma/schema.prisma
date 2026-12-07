@@ -551,6 +551,7 @@ model Order {
   cancelReason        String?
   codCollected        Boolean       @default(false)
   placedAt            DateTime?
+  riderNearbyAt       DateTime?
   acceptedAt          DateTime?
   deliveredAt         DateTime?
   createdAt           DateTime      @default(now())
