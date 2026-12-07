@@ -1,16 +1,12 @@
-# Render Blueprint — one web service + one PostgreSQL database.
-# Deploy: Render dashboard → New → Blueprint → select this repo.
-databases:
-  - name: sylhet-food-db
-    plan: basic-256mb
-    databaseName: sylhet_food
-    user: sylhet_food
-
+# Render Blueprint — free-tier web service (no card needed).
+# Database: an external PostgreSQL (e.g. Neon free tier) supplied as DATABASE_URL.
+# Free web services have no persistent disk: private documents and uploaded
+# files are lost on restart/redeploy. Use a paid plan with a disk for real users.
 services:
   - type: web
     name: sylhet-food
     runtime: node
-    plan: starter
+    plan: free
     region: singapore # closest Render region to Bangladesh
     buildCommand: npm install --include=dev && npx prisma db push --skip-generate && npm run build && npm run db:seed
     startCommand: npm start
@@ -19,9 +15,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        fromDatabase:
-          name: sylhet-food-db
-          property: connectionString
+        sync: false # Neon connection string (postgresql://...?sslmode=require)
       - key: APP_URL
         sync: false # e.g. https://sylhet-food.onrender.com
       - key: JWT_ACCESS_SECRET
@@ -33,9 +27,9 @@ services:
       - key: ADMIN_PHONE
         sync: false # your mobile number → becomes SUPER_ADMIN on deploy
       - key: SEED_DEMO
-        value: "false" # set "true" only for a demo/staging deployment
-      # Until an SMS gateway is configured nobody can log in. For a private demo/staging
-      # deployment ONLY, set both of these to "true" to show OTP codes on screen.
+        value: "false"
+      # Until an SMS gateway is configured nobody can log in. For a private demo ONLY,
+      # set both to "true" to show OTP codes on screen.
       - key: OTP_DEV_MODE
         value: "false"
       - key: ALLOW_INSECURE_DEMO_LOGIN
@@ -59,8 +53,4 @@ services:
       - key: BKASH_PASSWORD
         sync: false
       - key: PRIVATE_STORAGE_DIR
-        value: /var/data/private
-    disk:
-      name: private-documents
-      mountPath: /var/data
-      sizeGB: 1
+        value: /tmp/private-documents
