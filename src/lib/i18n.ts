@@ -1,0 +1,86 @@
+export type Locale = "en" | "bn";
+
+const dict = {
+  en: {
+    tagline: "Good Food. Fast Delivery.",
+    heroTitle: "Discover Delicious Food Across Sylhet.",
+    heroSub: "Order your favourite meals from local restaurants and get them delivered to your doorstep.",
+    searchPlaceholder: "Search restaurants or dishes…",
+    search: "Search",
+    login: "Log in",
+    signup: "Sign up",
+    logout: "Log out",
+    cart: "Cart",
+    account: "My account",
+    restaurants: "Restaurants",
+    offers: "Offers",
+    help: "Help",
+    deliverTo: "Deliver to",
+    popularRestaurants: "Popular restaurants",
+    nearbyRestaurants: "Nearby restaurants",
+    topRated: "Top rated",
+    popularFoods: "Popular dishes",
+    categories: "Food categories",
+    specialOffers: "Special offers",
+    newRestaurants: "New on Sylhet Food",
+    bestDeals: "Best deals",
+    howItWorks: "How it works",
+    partner: "Become a restaurant partner",
+    rider: "Become a delivery rider",
+    reviews: "What customers say",
+    faq: "Frequently asked questions",
+    open: "Open",
+    closed: "Closed",
+    minOrder: "Min. order",
+    delivery: "Delivery",
+    addToCart: "Add to cart",
+    checkout: "Checkout",
+    viewAll: "View all",
+  },
+  bn: {
+    tagline: "ভালো খাবার। দ্রুত ডেলিভারি।",
+    heroTitle: "সিলেট জুড়ে সুস্বাদু খাবার খুঁজুন।",
+    heroSub: "স্থানীয় রেস্টুরেন্ট থেকে আপনার প্রিয় খাবার অর্ডার করুন, আমরা পৌঁছে দেব আপনার দোরগোড়ায়।",
+    searchPlaceholder: "রেস্টুরেন্ট বা খাবার খুঁজুন…",
+    search: "খুঁজুন",
+    login: "লগ ইন",
+    signup: "সাইন আপ",
+    logout: "লগ আউট",
+    cart: "কার্ট",
+    account: "আমার অ্যাকাউন্ট",
+    restaurants: "রেস্টুরেন্ট",
+    offers: "অফার",
+    help: "সহায়তা",
+    deliverTo: "ডেলিভারি ঠিকানা",
+    popularRestaurants: "জনপ্রিয় রেস্টুরেন্ট",
+    nearbyRestaurants: "কাছের রেস্টুরেন্ট",
+    topRated: "সেরা রেটিং",
+    popularFoods: "জনপ্রিয় খাবার",
+    categories: "খাবারের ধরন",
+    specialOffers: "বিশেষ অফার",
+    newRestaurants: "নতুন রেস্টুরেন্ট",
+    bestDeals: "সেরা ডিল",
+    howItWorks: "কীভাবে কাজ করে",
+    partner: "রেস্টুরেন্ট পার্টনার হোন",
+    rider: "ডেলিভারি রাইডার হোন",
+    reviews: "গ্রাহকদের মতামত",
+    faq: "সাধারণ জিজ্ঞাসা",
+    open: "খোলা",
+    closed: "বন্ধ",
+    minOrder: "সর্বনিম্ন অর্ডার",
+    delivery: "ডেলিভারি",
+    addToCart: "কার্টে যোগ করুন",
+    checkout: "চেকআউট",
+    viewAll: "সব দেখুন",
+  },
+} as const;
+
+export type DictKey = keyof (typeof dict)["en"];
+
+export function t(locale: Locale, key: DictKey): string {
+  return dict[locale][key] ?? dict.en[key];
+}
+
+export function getDict(locale: Locale) {
+  return dict[locale];
+}
