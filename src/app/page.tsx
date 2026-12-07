@@ -4,6 +4,7 @@ import { RestaurantCard } from "@/components/RestaurantCard";
 import { SafeImg } from "@/components/SafeImg";
 import { HeroSearch } from "@/components/home/HeroSearch";
 import { Faq } from "@/components/home/Faq";
+import { PromoTickets } from "@/components/home/PromoTickets";
 import { Section, Empty } from "@/components/home/Section";
 import { bdtServer } from "@/components/format";
 import { listRestaurants, cookieLocation } from "@/server/catalog";
@@ -39,7 +40,7 @@ export default async function HomePage() {
     }),
     db.coupon.findMany({
       where: { isActive: true, customerId: null, OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
-      include: { restaurant: { select: { name: true, slug: true } } },
+      include: { restaurant: { select: { name: true, slug: true, isDemo: true } } },
       take: 6,
       orderBy: { createdAt: "desc" },
     }),
@@ -126,21 +127,19 @@ export default async function HomePage() {
       {/* Special offers */}
       {offers.length > 0 && (
         <Section title={d.specialOffers} href="/offers">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {offers.map((o, i) => (
-              <div key={o.id} className={`relative overflow-hidden rounded-2xl p-5 text-white ${["bg-brand-700", "bg-saffron-600", "bg-ink"][i % 3]}`}>
-                <p className="text-xs font-semibold uppercase tracking-widest text-white/70">{o.restaurant ? o.restaurant.name : "All restaurants"}</p>
-                <p className="mt-1 font-display text-3xl font-extrabold">
-                  {o.type === "PERCENT" ? `${Number(o.value)}% OFF` : o.type === "FIXED" ? `৳${Number(o.value)} OFF` : "FREE DELIVERY"}
-                </p>
-                <p className="mt-1 text-sm text-white/80">
-                  {o.description ?? (Number(o.minOrder) > 0 ? `On orders above ৳${Number(o.minOrder)}` : "No minimum")}
-                  {o.firstOrderOnly && " · first order"}
-                </p>
-                <span className="mt-4 inline-block rounded-lg border border-dashed border-white/50 px-3 py-1 font-mono text-sm font-bold">{o.code}</span>
-              </div>
-            ))}
-          </div>
+          <PromoTickets
+            items={offers.map((o) => ({
+              id: o.id,
+              code: o.code,
+              type: o.type,
+              value: Number(o.value),
+              minOrder: Number(o.minOrder),
+              firstOrderOnly: o.firstOrderOnly,
+              description: o.description,
+              endsAt: o.endsAt,
+              restaurant: o.restaurant,
+            }))}
+          />
         </Section>
       )}
 
