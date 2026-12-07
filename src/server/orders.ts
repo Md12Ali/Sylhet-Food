@@ -395,7 +395,23 @@ export async function offerToNextRider(orderId: string) {
 }
 
 /** Expire stale offers and re-offer. Called lazily from rider/admin/tracking endpoints (no cron needed). */
+/** Restaurants must accept within this many minutes, otherwise the order is cancelled and refunded. */
+export const RESTAURANT_ACCEPT_MINUTES = 10;
+
+/** Cancel orders the restaurant never accepted (Deliveroo: 10 min, Uber Eats: 12 min). Runs lazily. */
+export async function sweepStaleOrders() {
+  const stale = await db.order.findMany({
+    where: { status: "PLACED", placedAt: { lt: new Date(Date.now() - RESTAURANT_ACCEPT_MINUTES * 60_000) } },
+    select: { id: true },
+    take: 50,
+  });
+  for (const o of stale) {
+    await transitionOrder(o.id, "CANCELLED", { role: "SYSTEM", userId: null }, { note: "The restaurant did not accept the order in time." }).catch(() => {});
+  }
+}
+
 export async function sweepExpiredOffers() {
+  await sweepStaleOrders();
   const expired = await db.deliveryAssignment.findMany({ where: { status: "OFFERED", expiresAt: { lt: new Date() } }, select: { id: true, orderId: true } });
   if (!expired.length) return;
   await db.deliveryAssignment.updateMany({ where: { id: { in: expired.map((e) => e.id) }, status: "OFFERED" }, data: { status: "EXPIRED" } });
