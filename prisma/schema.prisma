@@ -1,0 +1,882 @@
+// Sylhet Food — relational schema (PostgreSQL)
+// Money columns use Decimal(12,2) (BDT). Business logic computes in integer poisha (1/100 BDT).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum Role {
+  CUSTOMER
+  RESTAURANT_OWNER
+  RIDER
+  ADMIN
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  OPERATIONS
+  FINANCE
+  SUPPORT
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum DocumentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum AddressLabel {
+  HOME
+  OFFICE
+  OTHER
+}
+
+enum DeliveryMode {
+  PLATFORM
+  RESTAURANT
+}
+
+enum VehicleType {
+  BICYCLE
+  MOTORBIKE
+  SCOOTER
+  WALKING
+}
+
+enum OrderStatus {
+  PAYMENT_PENDING
+  PAYMENT_FAILED
+  PLACED
+  ACCEPTED
+  PREPARING
+  READY
+  RIDER_ASSIGNED
+  RIDER_AT_RESTAURANT
+  PICKED_UP
+  OUT_FOR_DELIVERY
+  DELIVERED
+  COMPLETED
+  REJECTED
+  CANCELLED
+  DELIVERY_FAILED
+}
+
+enum PaymentMethod {
+  COD
+  BKASH
+}
+
+enum PaymentStatus {
+  UNPAID
+  PENDING
+  PAID
+  FAILED
+  COD_COLLECTED
+  REFUND_PENDING
+  REFUNDED
+}
+
+enum AssignmentStatus {
+  OFFERED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+enum CouponType {
+  PERCENT
+  FIXED
+  FREE_DELIVERY
+}
+
+enum CouponFunding {
+  PLATFORM
+  RESTAURANT
+}
+
+enum LedgerAccount {
+  PLATFORM_COMMISSION
+  RESTAURANT_PAYABLE
+  RIDER_PAYABLE
+  PLATFORM_DELIVERY
+  PLATFORM_DISCOUNT_COST
+  GATEWAY_FEE
+  REFUND
+  COD_HELD // cash on delivery collected by the rider / restaurant, owed to platform
+  SETTLEMENT
+}
+
+enum PartyType {
+  RESTAURANT
+  RIDER
+}
+
+enum SettlementStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
+enum RefundStatus {
+  PENDING
+  APPROVED
+  PROCESSED
+  REJECTED
+}
+
+enum TicketStatus {
+  OPEN
+  UNDER_REVIEW
+  WAITING_FOR_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+enum TicketCategory {
+  GENERAL
+  MISSING_FOOD
+  INCORRECT_FOOD
+  LATE_DELIVERY
+  PAYMENT
+  REFUND
+  RIDER
+  RESTAURANT
+}
+
+enum NotificationChannel {
+  IN_APP
+  SMS
+  PUSH
+  EMAIL
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum ReviewStatus {
+  VISIBLE
+  HIDDEN
+}
+
+// ───────────────────────────── Identity ─────────────────────────────
+
+model User {
+  id        String        @id @default(cuid())
+  phone     String        @unique // E.164, e.g. +8801712345678
+  name      String?
+  email     String?
+  role      Role          @default(CUSTOMER)
+  adminRole AdminRole?
+  status    AccountStatus @default(ACTIVE)
+  locale    String        @default("en")
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  addresses     CustomerAddress[]
+  orders        Order[]           @relation("CustomerOrders")
+  restaurants   Restaurant[]      @relation("RestaurantOwner")
+  rider         Rider?
+  favourites    Favourite[]
+  sessions      Session[]
+  notifications Notification[]
+  tickets       SupportTicket[]
+  ticketReplies TicketMessage[]
+  redemptions   CouponRedemption[]
+  reviews       Review[]
+  auditLogs     AuditLog[]
+
+  @@index([role])
+  @@map("users")
+}
+
+model OtpCode {
+  id         String    @id @default(cuid())
+  phone      String
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, createdAt])
+  @@map("otp_codes")
+}
+
+model Session {
+  id          String    @id @default(cuid())
+  userId      String
+  refreshHash String    @unique
+  userAgent   String?
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model CustomerAddress {
+  id           String       @id @default(cuid())
+  userId       String
+  label        AddressLabel @default(HOME)
+  line1        String
+  area         String
+  lat          Float
+  lng          Float
+  instructions String?
+  isDefault    Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("customer_addresses")
+}
+
+model Favourite {
+  id           String      @id @default(cuid())
+  userId       String
+  restaurantId String?
+  foodItemId   String?
+  createdAt    DateTime    @default(now())
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant   Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  foodItem     FoodItem?   @relation(fields: [foodItemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, restaurantId])
+  @@unique([userId, foodItemId])
+  @@map("favourites")
+}
+
+// ───────────────────────────── Restaurants ─────────────────────────────
+
+model DeliveryZone {
+  id         String       @id @default(cuid())
+  name       String
+  centerLat  Float
+  centerLng  Float
+  radiusKm   Float
+  baseFee    Decimal      @db.Decimal(12, 2)
+  baseKm     Float
+  perKmFee   Decimal      @db.Decimal(12, 2)
+  minFee     Decimal      @db.Decimal(12, 2)
+  maxKm      Float
+  isActive   Boolean      @default(true)
+  createdAt  DateTime     @default(now())
+  restaurants Restaurant[]
+
+  @@map("delivery_zones")
+}
+
+model Restaurant {
+  id             String         @id @default(cuid())
+  slug           String         @unique
+  ownerId        String
+  name           String
+  nameBn         String?
+  description    String?
+  address        String
+  area           String
+  lat            Float
+  lng            Float
+  phone          String
+  email          String?
+  logoUrl        String?
+  coverUrl       String?
+  cuisines       String[]
+  status         ApprovalStatus @default(PENDING)
+  isPaused       Boolean        @default(false)
+  isFeatured     Boolean        @default(false)
+  isSponsored    Boolean        @default(false)
+  isDemo         Boolean        @default(false)
+  commissionRate Decimal        @default(15) @db.Decimal(5, 2)
+  deliveryMode   DeliveryMode   @default(PLATFORM)
+  minOrder       Decimal        @default(0) @db.Decimal(12, 2)
+  prepTimeMins   Int            @default(20)
+  ratingAvg      Float          @default(0)
+  ratingCount    Int            @default(0)
+  tradeLicenceNo String?
+  tinNo          String?
+  bankDetails    String? // settlement details as entered; shown to finance admins only
+  zoneId         String?
+  rejectionNote  String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  owner        User                     @relation("RestaurantOwner", fields: [ownerId], references: [id])
+  zone         DeliveryZone?            @relation(fields: [zoneId], references: [id])
+  documents    RestaurantDocument[]
+  openingHours RestaurantOpeningHour[]
+  sections     MenuSection[]
+  foodItems    FoodItem[]
+  orders       Order[]
+  coupons      Coupon[]
+  favourites   Favourite[]
+  settlements  Settlement[]
+  ledger       LedgerEntry[]
+  reviews      Review[]
+
+  @@index([status, isPaused])
+  @@index([area])
+  @@map("restaurants")
+}
+
+model RestaurantDocument {
+  id           String         @id @default(cuid())
+  restaurantId String
+  type         String // TRADE_LICENCE, TIN, FOOD_SAFETY, OTHER
+  storageKey   String // private storage path, never a public URL
+  mimeType     String
+  status       DocumentStatus @default(PENDING)
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime       @default(now())
+  restaurant   Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId])
+  @@map("restaurant_documents")
+}
+
+model RestaurantOpeningHour {
+  id           String     @id @default(cuid())
+  restaurantId String
+  dayOfWeek    Int // 0 = Sunday … 6 = Saturday (Asia/Dhaka)
+  opens        String // "HH:MM"
+  closes       String // "HH:MM"; may be < opens for past-midnight hours
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, dayOfWeek])
+  @@map("restaurant_opening_hours")
+}
+
+/// Global discovery categories (Biryani, Pizza, …)
+model FoodCategory {
+  id        String     @id @default(cuid())
+  slug      String     @unique
+  name      String
+  nameBn    String?
+  emoji     String?
+  imageUrl  String?
+  sortOrder Int        @default(0)
+  items     FoodItem[]
+
+  @@map("food_categories")
+}
+
+/// Restaurant-specific menu sections ("Burgers", "Set Menu", …)
+model MenuSection {
+  id           String     @id @default(cuid())
+  restaurantId String
+  name         String
+  sortOrder    Int        @default(0)
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  items        FoodItem[]
+
+  @@index([restaurantId])
+  @@map("restaurant_categories")
+}
+
+model FoodItem {
+  id            String        @id @default(cuid())
+  restaurantId  String
+  sectionId     String?
+  categoryId    String?
+  name          String
+  nameBn        String?
+  description   String?
+  imageUrl      String?
+  price         Decimal       @db.Decimal(12, 2)
+  discountPrice Decimal?      @db.Decimal(12, 2)
+  isAvailable   Boolean       @default(true)
+  prepTimeMins  Int           @default(15)
+  orderCount    Int           @default(0)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  restaurant    Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  section       MenuSection?  @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  category      FoodCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  variants      FoodVariant[]
+  addons        FoodAddon[]
+  favourites    Favourite[]
+  orderItems    OrderItem[]
+
+  @@index([restaurantId])
+  @@index([categoryId])
+  @@map("food_items")
+}
+
+model FoodVariant {
+  id         String   @id @default(cuid())
+  foodItemId String
+  name       String // Regular, Large
+  priceDelta Decimal  @default(0) @db.Decimal(12, 2)
+  isDefault  Boolean  @default(false)
+  foodItem   FoodItem @relation(fields: [foodItemId], references: [id], onDelete: Cascade)
+
+  @@index([foodItemId])
+  @@map("food_variants")
+}
+
+model FoodAddon {
+  id         String   @id @default(cuid())
+  foodItemId String
+  name       String // Extra Cheese, Remove Onion
+  price      Decimal  @default(0) @db.Decimal(12, 2)
+  isActive   Boolean  @default(true)
+  foodItem   FoodItem @relation(fields: [foodItemId], references: [id], onDelete: Cascade)
+
+  @@index([foodItemId])
+  @@map("food_addons")
+}
+
+// ───────────────────────────── Riders ─────────────────────────────
+
+model Rider {
+  id          String         @id @default(cuid())
+  userId      String         @unique
+  status      ApprovalStatus @default(PENDING)
+  address     String
+  nidLast4    String? // never store full NID in plain columns; full scan lives in private documents
+  vehicleType VehicleType    @default(MOTORBIKE)
+  isOnline    Boolean        @default(false)
+  lastLat     Float?
+  lastLng     Float?
+  lastSeenAt  DateTime?
+  activeLoad  Int            @default(0)
+  capacity    Int            @default(1)
+  ratingAvg   Float          @default(0)
+  ratingCount Int            @default(0)
+  consentAt   DateTime?
+  createdAt   DateTime       @default(now())
+  user        User           @relation(fields: [userId], references: [id])
+  documents   RiderDocument[]
+  vehicles    RiderVehicle[]
+  assignments DeliveryAssignment[]
+  orders      Order[]
+  locations   DeliveryLocation[]
+  settlements Settlement[]
+  ledger      LedgerEntry[]
+
+  @@index([status, isOnline])
+  @@map("riders")
+}
+
+model RiderDocument {
+  id           String         @id @default(cuid())
+  riderId      String
+  type         String // NID_FRONT, NID_BACK, DRIVING_LICENCE, VEHICLE_REG, PHOTO
+  storageKey   String
+  mimeType     String
+  status       DocumentStatus @default(PENDING)
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime       @default(now())
+  rider        Rider          @relation(fields: [riderId], references: [id], onDelete: Cascade)
+
+  @@index([riderId])
+  @@map("rider_documents")
+}
+
+model RiderVehicle {
+  id             String      @id @default(cuid())
+  riderId        String
+  type           VehicleType
+  registrationNo String?
+  licenceNo      String?
+  rider          Rider       @relation(fields: [riderId], references: [id], onDelete: Cascade)
+
+  @@map("rider_vehicles")
+}
+
+// ───────────────────────────── Orders ─────────────────────────────
+
+model Order {
+  id                  String        @id @default(cuid())
+  code                String        @unique // human-friendly, e.g. SF-7K2Q9M
+  idempotencyKey      String        @unique
+  customerId          String
+  restaurantId        String
+  riderId             String?
+  status              OrderStatus
+  paymentMethod       PaymentMethod
+  paymentStatus       PaymentStatus @default(UNPAID)
+  subtotal            Decimal       @db.Decimal(12, 2)
+  deliveryFee         Decimal       @db.Decimal(12, 2)
+  serviceCharge       Decimal       @default(0) @db.Decimal(12, 2)
+  discount            Decimal       @default(0) @db.Decimal(12, 2)
+  total               Decimal       @db.Decimal(12, 2)
+  commissionRate      Decimal       @db.Decimal(5, 2)
+  commissionAmount    Decimal       @default(0) @db.Decimal(12, 2)
+  restaurantShare     Decimal       @default(0) @db.Decimal(12, 2)
+  riderEarning        Decimal       @default(0) @db.Decimal(12, 2)
+  discountFundedBy    CouponFunding?
+  couponId            String?
+  deliveryMode        DeliveryMode  @default(PLATFORM)
+  customerName        String
+  customerPhone       String
+  addressLine         String
+  addressArea         String
+  lat                 Float
+  lng                 Float
+  distanceKm          Float
+  deliveryInstructions String?
+  notes               String?
+  deliveryOtp         String // shown only to the customer; rider must enter it to complete
+  prepTimeMins        Int?
+  cancelReason        String?
+  codCollected        Boolean       @default(false)
+  placedAt            DateTime?
+  acceptedAt          DateTime?
+  deliveredAt         DateTime?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  customer    User                 @relation("CustomerOrders", fields: [customerId], references: [id])
+  restaurant  Restaurant           @relation(fields: [restaurantId], references: [id])
+  rider       Rider?               @relation(fields: [riderId], references: [id])
+  coupon      Coupon?              @relation(fields: [couponId], references: [id])
+  items       OrderItem[]
+  history     OrderStatusHistory[]
+  assignments DeliveryAssignment[]
+  locations   DeliveryLocation[]
+  payment     Payment?
+  refunds     Refund[]
+  ledger      LedgerEntry[]
+  review      Review?
+  redemption  CouponRedemption?
+  tickets     SupportTicket[]
+
+  @@index([customerId, createdAt])
+  @@index([restaurantId, status])
+  @@index([riderId, status])
+  @@index([status, createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id           String           @id @default(cuid())
+  orderId      String
+  foodItemId   String?
+  name         String
+  variantName  String?
+  unitPrice    Decimal          @db.Decimal(12, 2) // incl. variant + add-ons
+  quantity     Int
+  lineTotal    Decimal          @db.Decimal(12, 2)
+  instructions String?
+  order        Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  foodItem     FoodItem?        @relation(fields: [foodItemId], references: [id], onDelete: SetNull)
+  addons       OrderItemAddon[]
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model OrderItemAddon {
+  id          String    @id @default(cuid())
+  orderItemId String
+  name        String
+  price       Decimal   @db.Decimal(12, 2)
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@map("order_item_addons")
+}
+
+model OrderStatusHistory {
+  id        String       @id @default(cuid())
+  orderId   String
+  from      OrderStatus?
+  to        OrderStatus
+  actorId   String?
+  actorRole String
+  note      String?
+  createdAt DateTime     @default(now())
+  order     Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@map("order_status_history")
+}
+
+model DeliveryAssignment {
+  id          String           @id @default(cuid())
+  orderId     String
+  riderId     String
+  status      AssignmentStatus @default(OFFERED)
+  manual      Boolean          @default(false)
+  offeredAt   DateTime         @default(now())
+  expiresAt   DateTime
+  respondedAt DateTime?
+  order       Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  rider       Rider            @relation(fields: [riderId], references: [id])
+
+  @@index([orderId, status])
+  @@index([riderId, status])
+  @@map("delivery_assignments")
+}
+
+model DeliveryLocation {
+  id        String   @id @default(cuid())
+  orderId   String
+  riderId   String
+  lat       Float
+  lng       Float
+  createdAt DateTime @default(now())
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  rider     Rider    @relation(fields: [riderId], references: [id])
+
+  @@index([orderId, createdAt])
+  @@map("delivery_locations")
+}
+
+// ───────────────────────────── Payments & finance ─────────────────────────────
+
+model Payment {
+  id                String        @id @default(cuid())
+  orderId           String        @unique
+  method            PaymentMethod
+  amount            Decimal       @db.Decimal(12, 2)
+  status            PaymentStatus
+  providerPaymentId String?       @unique // bKash paymentID
+  trxId             String?       @unique // bKash trxID after execute
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  order             Order         @relation(fields: [orderId], references: [id])
+  transactions      PaymentTransaction[]
+  refunds           Refund[]
+
+  @@map("payments")
+}
+
+model PaymentTransaction {
+  id         String   @id @default(cuid())
+  paymentId  String
+  action     String // CREATE, EXECUTE, QUERY, REFUND
+  success    Boolean
+  statusCode String?
+  message    String?
+  response   Json?
+  createdAt  DateTime @default(now())
+  payment    Payment  @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+  @@map("payment_transactions")
+}
+
+model Refund {
+  id           String       @id @default(cuid())
+  orderId      String
+  paymentId    String?
+  amount       Decimal      @db.Decimal(12, 2)
+  status       RefundStatus @default(PENDING)
+  reason       String
+  providerRef  String?
+  processedById String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  order        Order        @relation(fields: [orderId], references: [id])
+  payment      Payment?     @relation(fields: [paymentId], references: [id])
+
+  @@index([status])
+  @@map("refunds")
+}
+
+/// Double-entry style ledger; covers restaurant_commissions and rider_earnings.
+model LedgerEntry {
+  id           String        @id @default(cuid())
+  orderId      String?
+  account      LedgerAccount
+  restaurantId String?
+  riderId      String?
+  settlementId String?
+  amount       Decimal       @db.Decimal(12, 2) // positive = owed to party / earned by platform
+  memo         String?
+  createdAt    DateTime      @default(now())
+  order        Order?        @relation(fields: [orderId], references: [id])
+  restaurant   Restaurant?   @relation(fields: [restaurantId], references: [id])
+  rider        Rider?        @relation(fields: [riderId], references: [id])
+  settlement   Settlement?   @relation(fields: [settlementId], references: [id])
+
+  @@unique([orderId, account])
+  @@index([restaurantId, account])
+  @@index([riderId, account])
+  @@map("ledger_entries")
+}
+
+model Settlement {
+  id           String           @id @default(cuid())
+  partyType    PartyType
+  restaurantId String?
+  riderId      String?
+  amount       Decimal          @db.Decimal(12, 2)
+  status       SettlementStatus @default(PENDING)
+  reference    String?
+  createdById  String
+  paidAt       DateTime?
+  createdAt    DateTime         @default(now())
+  restaurant   Restaurant?      @relation(fields: [restaurantId], references: [id])
+  rider        Rider?           @relation(fields: [riderId], references: [id])
+  entries      LedgerEntry[]
+
+  @@map("settlements")
+}
+
+// ───────────────────────────── Marketing ─────────────────────────────
+
+model Coupon {
+  id             String        @id @default(cuid())
+  code           String        @unique
+  description    String?
+  type           CouponType
+  value          Decimal       @db.Decimal(12, 2) // percent for PERCENT, BDT for FIXED
+  maxDiscount    Decimal?      @db.Decimal(12, 2)
+  minOrder       Decimal       @default(0) @db.Decimal(12, 2)
+  startsAt       DateTime?
+  endsAt         DateTime?
+  usageLimit     Int?
+  perUserLimit   Int?          @default(1)
+  usedCount      Int           @default(0)
+  firstOrderOnly Boolean       @default(false)
+  restaurantId   String?
+  customerId     String?
+  fundedBy       CouponFunding @default(PLATFORM)
+  isActive       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  restaurant     Restaurant?   @relation(fields: [restaurantId], references: [id])
+  redemptions    CouponRedemption[]
+  orders         Order[]
+
+  @@map("coupons")
+}
+
+model CouponRedemption {
+  id        String   @id @default(cuid())
+  couponId  String
+  userId    String
+  orderId   String   @unique
+  createdAt DateTime @default(now())
+  coupon    Coupon   @relation(fields: [couponId], references: [id])
+  user      User     @relation(fields: [userId], references: [id])
+  order     Order    @relation(fields: [orderId], references: [id])
+
+  @@index([couponId, userId])
+  @@map("coupon_redemptions")
+}
+
+// ───────────────────────────── Feedback & support ─────────────────────────────
+
+model Review {
+  id             String       @id @default(cuid())
+  orderId        String       @unique // one review per completed order
+  userId         String
+  restaurantId   String
+  riderId        String?
+  foodRating     Int
+  serviceRating  Int
+  deliveryRating Int?
+  riderRating    Int?
+  comment        String?
+  status         ReviewStatus @default(VISIBLE)
+  createdAt      DateTime     @default(now())
+  order          Order        @relation(fields: [orderId], references: [id])
+  user           User         @relation(fields: [userId], references: [id])
+  restaurant     Restaurant   @relation(fields: [restaurantId], references: [id])
+
+  @@index([restaurantId, status])
+  @@map("reviews")
+}
+
+model SupportTicket {
+  id        String         @id @default(cuid())
+  userId    String
+  orderId   String?
+  category  TicketCategory @default(GENERAL)
+  subject   String
+  status    TicketStatus   @default(OPEN)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  user      User           @relation(fields: [userId], references: [id])
+  order     Order?         @relation(fields: [orderId], references: [id])
+  messages  TicketMessage[]
+
+  @@index([status])
+  @@map("support_tickets")
+}
+
+model TicketMessage {
+  id        String        @id @default(cuid())
+  ticketId  String
+  authorId  String
+  body      String
+  isStaff   Boolean       @default(false)
+  createdAt DateTime      @default(now())
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author    User          @relation(fields: [authorId], references: [id])
+
+  @@map("support_ticket_messages")
+}
+
+model Notification {
+  id        String              @id @default(cuid())
+  userId    String
+  title     String
+  body      String
+  link      String?
+  channel   NotificationChannel @default(IN_APP)
+  status    NotificationStatus  @default(QUEUED)
+  error     String?
+  readAt    DateTime?
+  createdAt DateTime            @default(now())
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+// ───────────────────────────── Admin ─────────────────────────────
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String?
+  meta      Json?
+  ip        String?
+  createdAt DateTime @default(now())
+  actor     User?    @relation(fields: [actorId], references: [id])
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+
+  @@map("system_settings")
+}
