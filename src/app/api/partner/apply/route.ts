@@ -21,6 +21,7 @@ const schema = z.object({
   lng: z.coerce.number().min(88).max(93),
   cuisines: z.string().trim().min(2).max(200),
   tradeLicenceNo: z.string().trim().min(3).max(60),
+  foodLicenceNo: z.string().trim().min(3).max(60),
   tinNo: z.string().trim().max(40).optional(),
   bankDetails: z.string().trim().min(5).max(300),
   logoUrl: z.string().trim().url().optional().or(z.literal("")),
@@ -42,8 +43,10 @@ export const POST = route(async (req) => {
   const licence = form.get("tradeLicence");
   if (!(licence instanceof File) || licence.size === 0) throw badRequest("Please upload your trade licence.");
   const docs: { type: string; file: File }[] = [{ type: "TRADE_LICENCE", file: licence }];
-  const other = form.get("foodSafety");
-  if (other instanceof File && other.size > 0) docs.push({ type: "FOOD_SAFETY", file: other });
+  // BFSA food business registration/licence is mandatory for restaurants from 1 Nov 2026.
+  const food = form.get("foodSafety");
+  if (!(food instanceof File) || food.size === 0) throw badRequest("Please upload your BFSA food business registration or licence.");
+  docs.push({ type: "FOOD_SAFETY", file: food });
   const tin = form.get("tinDoc");
   if (tin instanceof File && tin.size > 0) docs.push({ type: "TIN", file: tin });
   const saved = await Promise.all(docs.map(async (d) => ({ type: d.type, ...(await savePrivateFile(d.file, "restaurants")) })));
@@ -66,6 +69,7 @@ export const POST = route(async (req) => {
         coverUrl: b.coverUrl || null,
         cuisines: b.cuisines.split(",").map((c) => c.trim()).filter(Boolean).slice(0, 8),
         tradeLicenceNo: b.tradeLicenceNo,
+        foodLicenceNo: b.foodLicenceNo,
         tinNo: b.tinNo || null,
         bankDetails: b.bankDetails,
         commissionRate: s.defaultCommissionRate,

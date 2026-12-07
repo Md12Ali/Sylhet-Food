@@ -321,6 +321,7 @@ model Restaurant {
   ratingCount    Int            @default(0)
   tradeLicenceNo String?
   tinNo          String?
+  foodLicenceNo  String? // BFSA food business registration/licence number (mandatory from 1 Nov 2026)
   bankDetails    String? // settlement details as entered; shown to finance admins only
   zoneId         String?
   rejectionNote  String?

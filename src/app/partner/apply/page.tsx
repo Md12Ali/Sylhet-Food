@@ -42,7 +42,8 @@ export default async function PartnerApply() {
                 <Field label="Cover photo URL" name="coverUrl" type="url" required={false} />
                 <FileField label="Trade licence (scan/photo)" name="tradeLicence" />
                 <FileField label="TIN certificate" name="tinDoc" required={false} />
-                <FileField label="Food safety certificate" name="foodSafety" required={false} />
+                <Field label="BFSA food registration / licence number" name="foodLicenceNo" hint="Required from 1 November 2026 under the Food Safety (Registration and Licensing) Regulations, 2026." />
+                <FileField label="BFSA registration / licence certificate" name="foodSafety" />
               </div>
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" name="consent" required className="mt-1 accent-brand-600" />
