@@ -22,6 +22,10 @@ export function CheckoutForm({ user, addresses, bkashAvailable, bkashSandbox }: 
   const [addressLine, setAddressLine] = useState(first?.line1 ?? "");
   const [area, setArea] = useState(first?.area ?? location?.label ?? "");
   const [pos, setPos] = useState<{ lat: number; lng: number }>(first ? { lat: first.lat, lng: first.lng } : location ?? SYLHET_AREAS[0]);
+  // The pin must be placed deliberately (map tap, drag, GPS or a saved address) before ordering,
+  // so riders never go to the city-centre default by mistake.
+  const [pinSet, setPinSet] = useState<boolean>(!!first);
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   const [instructions, setInstructions] = useState(first?.instructions ?? "");
   const [notes, setNotes] = useState("");
   const [method, setMethod] = useState<"COD" | "BKASH">("COD");
@@ -49,7 +53,7 @@ export function CheckoutForm({ user, addresses, bkashAvailable, bkashSandbox }: 
     );
 
   const blocking = data?.errors ?? [];
-  const canSubmit = !!data && blocking.length === 0 && data.distanceKm !== null && !submitting && name.trim().length >= 2 && addressLine.trim().length >= 5 && area.trim().length >= 2;
+  const canSubmit = !!data && blocking.length === 0 && data.distanceKm !== null && !submitting && pinSet && name.trim().length >= 2 && addressLine.trim().length >= 5 && area.trim().length >= 2;
 
   const submit = async () => {
     setSubmitting(true);
@@ -102,6 +106,8 @@ export function CheckoutForm({ user, addresses, bkashAvailable, bkashSandbox }: 
                     setAddressLine(a.line1);
                     setArea(a.area);
                     setPos({ lat: a.lat, lng: a.lng });
+                    setPinSet(true);
+                    setGpsAccuracy(null);
                     setInstructions(a.instructions ?? "");
                     setSaveAddress(false);
                   }}
@@ -112,17 +118,41 @@ export function CheckoutForm({ user, addresses, bkashAvailable, bkashSandbox }: 
             </div>
           )}
           <div className="mt-4 overflow-hidden rounded-2xl">
-            <PickerMap lat={pos.lat} lng={pos.lng} onChange={(lat, lng) => setPos({ lat, lng })} />
+            <PickerMap
+              lat={pos.lat}
+              lng={pos.lng}
+              onChange={(lat, lng) => {
+                setPos({ lat, lng });
+                setPinSet(true);
+                setGpsAccuracy(null);
+              }}
+            />
           </div>
-          <div className="mt-2 flex gap-2">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
               type="button"
               className="btn-ghost btn-sm"
-              onClick={() => navigator.geolocation?.getCurrentPosition((p) => setPos({ lat: p.coords.latitude, lng: p.coords.longitude }))}
+              onClick={() =>
+                navigator.geolocation?.getCurrentPosition(
+                  (p) => {
+                    setPos({ lat: p.coords.latitude, lng: p.coords.longitude });
+                    setPinSet(true);
+                    setGpsAccuracy(Math.round(p.coords.accuracy));
+                  },
+                  () => setError("Could not read your GPS. Please drag the pin to your exact door."),
+                  { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+                )
+              }
             >
               📍 Use my GPS
             </button>
-            <span className="self-center text-xs text-black/45">Drag the pin or tap the map to set your exact location.</span>
+            <span className="text-xs text-black/45">
+              {!pinSet
+                ? "Tap the map or use GPS to place the pin on your exact door. Ordering is locked until you do."
+                : gpsAccuracy !== null
+                  ? `GPS accuracy about ±${gpsAccuracy} m. If the pin looks wrong, drag it to your door.`
+                  : "Drag the pin or tap the map to set your exact location."}
+            </span>
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">

@@ -9,7 +9,7 @@ import { ReviewForm } from "./ReviewForm";
 import { useCart } from "../cart/CartContext";
 import { api, bdt } from "@/lib/client";
 import { STATUS_LABEL, TIMELINE, timelineIndex, OrderStatus, RIDER_ACTIVE } from "@/lib/core/orderStatus";
-import { estimateEtaMinutes } from "@/lib/core/delivery";
+import { estimateEtaMinutes, roadDistanceKm } from "@/lib/core/delivery";
 
 export interface TrackedOrder {
   id: string;
@@ -62,6 +62,11 @@ export function OrderTracker({ initial, viewer }: { initial: TrackedOrder; viewe
   const done = o.status === "COMPLETED" || o.status === "DELIVERED";
   const live = RIDER_ACTIVE.includes(o.status);
   const eta = o.acceptedAt && !done && !failed ? new Date(new Date(o.acceptedAt).getTime() + estimateEtaMinutes(o.prepTimeMins ?? 20, o.distanceKm) * 60000) : null;
+  // Once the rider has the food, use their live GPS position for a real remaining-time estimate.
+  const onTheWay = (o.status === "PICKED_UP" || o.status === "OUT_FOR_DELIVERY") && o.lat !== null && o.lng !== null && o.riderLocation !== null;
+  const riderKmLeft = onTheWay ? roadDistanceKm({ lat: o.riderLocation!.lat, lng: o.riderLocation!.lng }, { lat: o.lat!, lng: o.lng! }) : null;
+  const liveMins = riderKmLeft !== null ? Math.max(1, Math.round((riderKmLeft / 18) * 60) + 2) : null;
+  const riderNearby = riderKmLeft !== null && riderKmLeft < 0.2;
 
   const cancel = async () => {
     if (!confirm("Cancel this order?")) return;
@@ -87,7 +92,12 @@ export function OrderTracker({ initial, viewer }: { initial: TrackedOrder; viewe
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-black/45">Order {o.code}</p>
               <h1 className={`mt-1 font-display text-3xl font-extrabold ${failed ? "text-red-600" : ""}`}>{STATUS_LABEL[o.status]}</h1>
-              {eta && <p className="mt-1 text-sm text-black/60">Estimated arrival around <b>{eta.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Dhaka" })}</b></p>}
+              {eta && !onTheWay && <p className="mt-1 text-sm text-black/60">Estimated arrival around <b>{eta.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Dhaka" })}</b></p>}
+              {liveMins !== null && (
+                <p className="mt-1 text-base font-semibold text-brand-700">
+                  {riderNearby ? "Your rider is almost there. Please come out." : `Rider is about ${liveMins} min away · ${riderKmLeft!.toFixed(1)} km`}
+                </p>
+              )}
               {o.cancelReason && failed && <p className="mt-1 text-sm text-black/60">{o.cancelReason}</p>}
               {o.paymentStatus === "REFUND_PENDING" && <p className="mt-1 text-sm text-amber-700">A refund to your bKash account is being processed.</p>}
               {o.paymentStatus === "REFUNDED" && <p className="mt-1 text-sm text-brand-700">Refunded to your bKash account.</p>}
